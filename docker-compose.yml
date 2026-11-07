@@ -1,0 +1,31 @@
+services:
+  redis:
+    image: redis:7-alpine  # pull the official Redis 7 image (Alpine = small base); pinned so every run uses the same version
+    ports:
+      - "127.0.0.1:6379:6379"  # host-IP:host-port:container-port; reachable only from this laptop, not the Wi-Fi (Docker bypasses UFW otherwise)
+    healthcheck:  # Docker checks repeatedly whether Redis is actually answering, not just whether the container is running
+      test: ["CMD", "redis-cli", "ping"]  # run redis-cli ping inside the container, directly (no shell); healthy if it replies PONG
+      interval: 5s  # run the check every 5 seconds
+      timeout: 3s  # a check taking longer than 3 seconds counts as a failure
+      retries: 5  # mark the container unhealthy after 5 failures in a row
+    restart: unless-stopped  # restart the container if it crashes or after a reboot, unless I stopped it myself
+
+  postgres:
+    image: postgres:17-alpine  # official Postgres 17 image; pinned because major versions store data in incompatible formats
+    environment:  # on first start the image creates this user and database; values come from .env so no secret is in this file
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data  # mount the named volume at Postgres's data folder so the data survives docker compose down
+    ports:
+      - "127.0.0.1:5432:5432"  # Postgres reachable only from this laptop, on port 5432
+    healthcheck:  # checks whether Postgres is accepting connections
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]  # CMD-SHELL runs through a shell so the variables expand; $$ makes the container use its own variables instead of compose substituting from .env
+      interval: 5s  # check every 5 seconds
+      timeout: 3s  # slower than 3 seconds counts as a failure
+      retries: 5  # unhealthy after 5 failures in a row
+    restart: unless-stopped  # same policy as Redis
+
+volumes:  # top-level list of named volumes that Docker creates and manages
+  pgdata:  # holds the Postgres data files outside the container's own layer
