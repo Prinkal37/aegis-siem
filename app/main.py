@@ -4,6 +4,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from app.schemas import SecurityEvent
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.config import settings
+from workers.tasks import process_event
 
 app = FastAPI()
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -23,8 +24,5 @@ async def health_check():
 @app.post("/api/v1/ingest", status_code=202, dependencies=[Depends(verify_token)])
 async def log_ingestion(event: SecurityEvent):
     event_id = uuid.uuid4()         # ← create it here
-    return {
-        "status": "accepted",
-        "event_id": event_id,    # ← and send it back here
-        "event": event,
-    }
+    process_event.delay(str(event_id), event.model_dump(mode="json"))
+    return {"status": "accepted", "event_id": str(event_id)}
