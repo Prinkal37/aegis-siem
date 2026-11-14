@@ -10,11 +10,11 @@ _conn = None
 
 def get_conn():
     global _conn
-    if _conn is None or _conn.closed:
+    if _conn is None or _conn.closed or _conn.broken:
         _conn = psycopg.connect(settings.database_url)
     return _conn
 
-@celery_app.task
+@celery_app.task(autoretry_for=(psycopg.OperationalError,), retry_backoff=True, max_retries=5)
 def process_event(event_id: str, event: dict):
     conn = get_conn()
     with conn.transaction():
