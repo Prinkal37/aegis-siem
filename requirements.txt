@@ -26,6 +26,7 @@ httptools==0.9.0
 httpx==0.28.1
 httpx2==2.16.0
 idna==3.20
+iniconfig==2.3.1
 Jinja2==3.1.6
 kombu==5.7.0
 markdown-it-py==4.2.0
@@ -40,6 +41,7 @@ opentelemetry-proto==1.45.2
 opentelemetry-sdk==1.45.2
 opentelemetry-semantic-conventions==0.66b2
 packaging==26.3
+pluggy==1.7.0
 prompt_toolkit==3.0.53
 protobuf==7.36.2
 psycopg==3.3.9
@@ -49,6 +51,7 @@ pydantic-extra-types==2.11.1
 pydantic-settings==2.16.2
 pydantic_core==2.50.4
 Pygments==2.21.0
+pytest==9.2.0
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.4
 python-multipart==0.0.33
