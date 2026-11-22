@@ -32,6 +32,7 @@ kombu==5.7.0
 markdown-it-py==4.2.0
 MarkupSafe==3.0.4
 mdurl==0.1.2
+numpy==2.5.5
 opentelemetry-api==1.45.2
 opentelemetry-exporter-http-transport==0.66b2
 opentelemetry-exporter-otlp-common==0.66b2
@@ -46,6 +47,7 @@ prompt_toolkit==3.0.53
 protobuf==7.36.2
 psycopg==3.3.9
 psycopg-binary==3.3.9
+psycopg-pool==3.3.3
 pydantic==2.14.3
 pydantic-extra-types==2.11.1
 pydantic-settings==2.16.2
@@ -65,6 +67,8 @@ sentry-sdk==2.74.0
 shellingham==1.5.4
 six==1.17.0
 starlette==1.10.0
+traitlets==5.16.1
+traittypes==0.2.3
 truststore==0.10.5
 typer==0.28.0
 typing-inspection==0.4.5

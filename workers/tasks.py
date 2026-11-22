@@ -17,6 +17,7 @@ _redis = None
 _rule = None
 _rule_loaded_at = 0.0
 RULE_TTL = 30          # seconds before the cached rule is re-read from Postgres
+COOLDOWN_SECS = 300    # REQ-2.2: after an incident, ignore further breaches from that IP for 5 minutes
 
 
 def get_conn():
@@ -51,6 +52,31 @@ def get_rule(conn):                                # in-memory cache, refreshed 
     return _rule
 
 
+def create_incident(conn, r, rule, ip, window_key):
+    """Write one incident, link it to the events in the window, and return (incident_id, controls)."""
+    window_ids = [m.decode() for m in r.zrange(window_key, 0, -1)]   # the event_ids that caused the breach
+    with conn.transaction():
+        incident_id = conn.execute(
+            """INSERT INTO incident (rule_id, source_key) VALUES (%s, %s) RETURNING incident_id;""",
+            (rule["rule_id"], ip),
+        ).fetchone()[0]
+        # Link only events that are already committed (another worker may still be storing one).
+        conn.execute(
+            """INSERT INTO incident_event (incident_id, event_id)
+               SELECT %s, e.event_id FROM event e WHERE e.event_id = ANY(%s::uuid[])
+               ON CONFLICT DO NOTHING;""",
+            (incident_id, window_ids),
+        )
+    # REQ-4.1: the GRC matrix maps this rule to framework controls (T1110 -> NIST AC-7)
+    controls = [f"{fw} {code}" for fw, code in conn.execute(
+        """SELECT c.framework, c.control_code
+           FROM rule_control_map m JOIN control c ON c.control_id = m.control_id
+           WHERE m.rule_id = %s;""",
+        (rule["rule_id"],),
+    ).fetchall()]
+    return incident_id, controls
+
+
 @celery_app.task(autoretry_for=(psycopg.OperationalError, redis.exceptions.ConnectionError),
                  retry_backoff=True, max_retries=5)
 def process_event(event_id: str, event: dict):
@@ -82,4 +108,13 @@ def process_event(event_id: str, event: dict):
             breached, count = check_window(get_redis(), key, event_id, score,
                                            rule["window_secs"], rule["max_count"])
             if breached:
-                logger.warning("BREACH %s ip=%s count=%s", rule["threat_id"], event["source_ip"], count)
+                ip = event["source_ip"]
+                r = get_redis()
+                # Debounce: SET ... NX EX only succeeds if the key does not exist yet, atomically.
+                # So exactly one breach per IP per cooldown creates an incident; the rest are suppressed.
+                if r.set(f"cd:bf:{ip}", event_id, nx=True, ex=COOLDOWN_SECS):
+                    incident_id, controls = create_incident(conn, r, rule, ip, key)
+                    logger.warning("INCIDENT %s %s ip=%s count=%s controls=%s",
+                                   incident_id, rule["threat_id"], ip, count, controls)
+                else:
+                    logger.info("breach suppressed (cooldown) ip=%s count=%s", ip, count)
