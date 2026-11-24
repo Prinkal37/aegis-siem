@@ -1,7 +1,7 @@
 import re
 
 SSH_PATTERN = re.compile(
-    r"^(?P<ts>\S+) (?P<host>\S+) sshd\[\d+\]: "
+    r"^(?P<ts>\S+) (?P<host>\S+) sshd(?:-session)?\[\d+\]: "   # OpenSSH 9.8+ logs logins from "sshd-session"
     r"(?P<result>Failed|Accepted) password for (?:invalid user )?(?P<user>\S+) "
     r"from (?P<ip>\S+) port \d+"
 )
