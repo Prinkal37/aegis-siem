@@ -5,6 +5,8 @@
     its basically a check for the incoming data before moving forward 
 '''
 
+from typing import Literal
+
 from pydantic import BaseModel, IPvAnyAddress, Field, field_validator, AwareDatetime
 from datetime import datetime, timezone
 
@@ -23,5 +25,13 @@ class SecurityEvent(BaseModel):
     @classmethod
     def convert_to_utc(cls,v:datetime) -> datetime:
         return v.astimezone(timezone.utc)
-                        
 
+
+class RemediationReport(BaseModel):
+    """What the Action Agent reports back after acting on a block command (stored in remediation_action)."""
+    incident_id: int = Field(gt=0)
+    target_ip: IPvAnyAddress
+    result: Literal["blocked", "skipped", "failed"]   # same three values the database CHECK allows
+    detail: str = ""                                  # e.g. "whitelisted", "dry run", or ufw's error text
+    detected_at: AwareDatetime                        # when the worker raised the incident
+    acted_at: AwareDatetime                           # when the agent finished acting

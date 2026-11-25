@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Depends, HTTPException, Query
 from psycopg_pool import AsyncConnectionPool
-from app.schemas import SecurityEvent
+from app.schemas import RemediationReport, SecurityEvent
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.config import settings
 from workers.tasks import process_event
@@ -66,3 +66,25 @@ async def list_alerts(limit: int = Query(50, ge=1, le=500)):
          "threat_id": threat, "controls": controls, "event_count": n}
         for iid, ip, status, created, threat, controls, n in rows
     ]
+
+
+# The Action Agent reports what it did. This route writes to Postgres directly (unlike ingest): reports
+# are rare (one per incident), and the status must be on record before the dashboard shows it.
+@app.post("/api/v1/remediation", status_code=201, dependencies=[Depends(verify_token)])
+async def record_remediation(report: RemediationReport):
+    async with pool.connection() as conn:
+        async with conn.transaction():
+            cur = await conn.execute(
+                """INSERT INTO remediation_action (incident_id, target_ip, result, detected_at, acted_at)
+                   VALUES (%s, %s, %s, %s, %s) RETURNING action_id;""",
+                (report.incident_id, str(report.target_ip), report.result,
+                 report.detected_at, report.acted_at),
+            )
+            action_id = (await cur.fetchone())[0]
+            if report.result == "blocked":
+                await conn.execute(
+                    "UPDATE incident SET status = 'remediated' WHERE incident_id = %s;",
+                    (report.incident_id,),
+                )
+    block_ms = (report.acted_at - report.detected_at).total_seconds() * 1000
+    return {"action_id": action_id, "result": report.result, "block_ms": round(block_ms, 1)}

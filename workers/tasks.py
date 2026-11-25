@@ -1,6 +1,7 @@
+import json
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 import psycopg
 import redis
@@ -17,6 +18,7 @@ _redis = None
 _rule = None
 _rule_loaded_at = 0.0
 RULE_TTL = 30          # seconds before the cached rule is re-read from Postgres
+SOAR_CHANNEL = "soar_commands"   # REQ-3.1: Redis Pub/Sub channel the Action Agent listens on
 COOLDOWN_SECS = 300    # REQ-2.2: after an incident, ignore further breaches from that IP for 5 minutes
 
 
@@ -116,5 +118,13 @@ def process_event(event_id: str, event: dict):
                     incident_id, controls = create_incident(conn, r, rule, ip, key)
                     logger.warning("INCIDENT %s %s ip=%s count=%s controls=%s",
                                    incident_id, rule["threat_id"], ip, count, controls)
+                    # REQ-3.1: tell the edge Action Agent to block this IP. detected_at lets the agent
+                    # report how long detection -> block took (PERF-3, target < 500 ms).
+                    r.publish(SOAR_CHANNEL, json.dumps({
+                        "incident_id": incident_id,
+                        "target_ip": ip,
+                        "action": "block",
+                        "detected_at": datetime.now(timezone.utc).isoformat(),
+                    }))
                 else:
                     logger.info("breach suppressed (cooldown) ip=%s count=%s", ip, count)

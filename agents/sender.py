@@ -11,10 +11,10 @@ def load_token(path: str = TOKEN_PATH) -> str:
         return f.read().strip()              # strip() removes the trailing newline
 
 
-def send_event(event: dict, token: str) -> int | None:
+def send_event(event: dict, token: str, url: str = API_URL) -> int | None:
     body = json.dumps(event).encode()        # dict → JSON text → bytes (HTTP sends bytes)
     request = urllib.request.Request(
-        API_URL,
+        url,
         data=body,
         headers={
             "Content-Type": "application/json",             # tell the API the body is JSON
