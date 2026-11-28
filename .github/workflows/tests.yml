@@ -1,0 +1,20 @@
+name: tests
+on:
+  push:
+    branches: [master]
+  pull_request:
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    env:
+      INGEST_TOKEN: ci-test-token-not-a-secret
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: ci
+      POSTGRES_DB: aegis
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -v

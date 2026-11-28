@@ -8,6 +8,7 @@ import redis
 from psycopg.types.json import Jsonb
 
 from app.config import settings
+from rules.hash_chain import EVENTS_SQL_ORDER, SEALED_COLUMNS, compute_block_hash, serialize_batch
 from rules.sliding_window import check_window
 from workers.celery_app import celery_app
 
@@ -19,6 +20,8 @@ _rule = None
 _rule_loaded_at = 0.0
 RULE_TTL = 30          # seconds before the cached rule is re-read from Postgres
 SOAR_CHANNEL = "soar_commands"   # REQ-3.1: Redis Pub/Sub channel the Action Agent listens on
+ALERTS_CHANNEL = "alerts"        # REQ-6.1: the API forwards messages on this channel to the dashboard's WebSocket
+SEAL_LOCK_ID = 5201              # Postgres advisory lock: only one sealing job may run at a time
 COOLDOWN_SECS = 300    # REQ-2.2: after an incident, ignore further breaches from that IP for 5 minutes
 
 
@@ -118,6 +121,16 @@ def process_event(event_id: str, event: dict):
                     incident_id, controls = create_incident(conn, r, rule, ip, key)
                     logger.warning("INCIDENT %s %s ip=%s count=%s controls=%s",
                                    incident_id, rule["threat_id"], ip, count, controls)
+                    # REQ-6.1: push the new incident to any open dashboard (through the API's WebSocket)
+                    r.publish(ALERTS_CHANNEL, json.dumps({
+                        "type": "incident",
+                        "incident_id": incident_id,
+                        "source_ip": ip,
+                        "threat_id": rule["threat_id"],
+                        "controls": controls,
+                        "count": count,
+                        "created_at": datetime.now(timezone.utc).isoformat(),
+                    }))
                     # REQ-3.1: tell the edge Action Agent to block this IP. detected_at lets the agent
                     # report how long detection -> block took (PERF-3, target < 500 ms).
                     r.publish(SOAR_CHANNEL, json.dumps({
@@ -128,3 +141,39 @@ def process_event(event_id: str, event: dict):
                     }))
                 else:
                     logger.info("breach suppressed (cooldown) ip=%s count=%s", ip, count)
+
+
+# ---------------------------------------------------------------------------------------------
+# REQ-5.2 / REQ-5.3 / DATA-2: batch hash chain. Runs on a schedule (Celery beat, every 5 minutes)
+# in the background, so live ingestion never waits for hashing.
+@celery_app.task(autoretry_for=(psycopg.OperationalError,), retry_backoff=True, max_retries=5)
+def seal_events():
+    conn = get_conn()
+    with conn.transaction():
+        # Only one sealer at a time: two blocks built at once could both claim the same "previous block".
+        conn.execute("SELECT pg_advisory_xact_lock(%s);", (SEAL_LOCK_ID,))
+        prev = conn.execute(
+            "SELECT block_id, block_hash FROM hash_block ORDER BY block_id DESC LIMIT 1;"
+        ).fetchone()
+        prev_block_id, prev_hash = prev if prev else (None, None)
+
+        rows = conn.execute(
+            f"SELECT {', '.join(SEALED_COLUMNS)} FROM event WHERE block_id IS NULL "
+            f"{EVENTS_SQL_ORDER} FOR UPDATE;"
+        ).fetchall()
+        if not rows:
+            logger.info("seal: nothing new to seal")
+            return None
+
+        block_hash = compute_block_hash(prev_hash, serialize_batch(rows))
+        block_id = conn.execute(
+            """INSERT INTO hash_block (prev_block_id, prev_hash, block_hash, row_count)
+               VALUES (%s, %s, %s, %s) RETURNING block_id;""",
+            (prev_block_id, prev_hash, block_hash, len(rows)),
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE event SET block_id = %s WHERE event_id = ANY(%s);",
+            (block_id, [row[0] for row in rows]),
+        )
+    logger.warning("SEALED block %s: %s events, hash %s", block_id, len(rows), block_hash[:16])
+    return block_id

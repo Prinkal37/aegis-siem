@@ -1,0 +1,15 @@
+{
+  "name": "aegis-dashboard",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Aegis-SIEM command center (Next.js, exported as static files and served by FastAPI at /dashboard)",
+  "scripts": {
+    "build": "next build",
+    "export": "next build && rm -rf ../app/static/dashboard && cp -r out ../app/static/dashboard"
+  },
+  "dependencies": {
+    "next": "15.5.29",
+    "react": "19.1.10",
+    "react-dom": "19.1.10"
+  }
+}

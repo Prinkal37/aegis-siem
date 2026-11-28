@@ -3,3 +3,13 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+Claude outputs
+KNOWN_GAPS.md
+# private progress notes (not for GitHub)
+PROGRESS.md
+# load-test output
+loadtest/results*
+# Next.js dashboard: dependencies and build caches (the exported app in app/static/dashboard IS committed)
+frontend/node_modules/
+frontend/.next/
+frontend/out/

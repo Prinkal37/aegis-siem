@@ -35,3 +35,9 @@ class RemediationReport(BaseModel):
     detail: str = ""                                  # e.g. "whitelisted", "dry run", or ufw's error text
     detected_at: AwareDatetime                        # when the worker raised the incident
     acted_at: AwareDatetime                           # when the agent finished acting
+
+
+class RuleUpdate(BaseModel):
+    """Threshold editor input. Bounds stop nonsense values (0 or a window of a year) from disabling detection."""
+    max_count: int = Field(gt=0, le=1000)
+    window_secs: int = Field(gt=0, le=86_400)
